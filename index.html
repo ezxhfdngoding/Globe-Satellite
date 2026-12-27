@@ -1213,6 +1213,7 @@ async function buka(judul, ket, titik, info, cariSitus = true){
   pin = new maplibregl.Marker({opacityWhenCovered:'0', color:'#ea4335'}).setLngLat(titik).addTo(map);
   $('nama').textContent = judul; $('alamat').textContent = ket; $('kartu').hidden = false;
   isiAlamat(ket, titik, alamat => { if (no === nomorKartu) $('alamat').textContent = alamat; });
+  isiCuaca(titik, no);
   if (innerWidth <= 600 && map.project(titik).y > innerHeight * .5) map.easeTo({center:titik, offset:geserKartu(), duration:600});
   $('tutup').setAttribute('aria-label', t('close'));
   let k = $('koordinat');
@@ -1263,6 +1264,23 @@ const TOKEN_MAPILLARY = 'MLY|29416861931346089|88b8937ccff1208c7c95a5d999e1e978'
 // Isi dengan kunci milik sendiri (terlihat publik, batasi ke domain GitHub Pages bila tersedia)
 const KUNCI_ORS = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjllZDliZTVjYjQ5YzQ0YzE5NmJmYTdhZDE3YzRhNjJmIiwiaCI6Im11cm11cjY0In0=';    // openrouteservice (akun HeiGIT)
 const KUNCI_TOMTOM = 'NlEjEssvft3k09MsjvbM6iXN6xVKmRS8'; // TomTom (Traffic API)
+
+// Cuaca dan kualitas udara di kartu tempat (Open-Meteo, tanpa key)
+async function isiCuaca(titik, no){
+  let el = $('cuaca');
+  if (!el) { el = document.createElement('div'); el.id = 'cuaca'; $('alamat').after(el); }
+  el.textContent = '';
+  if (!titik) return;
+  const [lon, lat] = titik, di = `latitude=${lat}&longitude=${lon}&timezone=auto`;
+  const [c, u] = await Promise.all([
+    ambilJson(`https://api.open-meteo.com/v1/forecast?${di}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`).catch(() => null),
+    ambilJson(`https://air-quality-api.open-meteo.com/v1/air-quality?${di}&current=us_aqi`).catch(() => null)]);
+  if (no !== nomorKartu || !c?.current) return;
+  const k = c.current, w = k.weather_code;
+  const ikon = w === 0 ? '☀️' : w <= 2 ? '⛅' : w === 3 ? '☁️' : w <= 48 ? '🌫️' : w >= 95 ? '⛈️' : (w >= 71 && w <= 77) || w === 85 || w === 86 ? '❄️' : '🌧️';
+  const aqi = u?.current?.us_aqi;
+  el.textContent = `${ikon} ${Math.round(k.temperature_2m)}°C · 💧 ${k.relative_humidity_2m}% · 💨 ${Math.round(k.wind_speed_10m)} km/h${aqi != null ? ` · AQI ${Math.round(aqi)}` : ''} · Open-Meteo.com`;
+}
 
 // Peringatan bila TomTom / openrouteservice menolak permintaan
 function pesanApi(nama, status){
