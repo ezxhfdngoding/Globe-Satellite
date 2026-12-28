@@ -6,7 +6,7 @@ A satellite globe that runs in the browser, built as a single HTML file.
 
 ## About
 
-Globe Satellite lets you explore Earth from space down to street level. It offers a realistic 3D globe with day and night, clouds and stars, place search, region outlines and a flat satellite map with an optional 3D tilt.
+Globe Satellite lets you explore Earth from space down to street level. It offers a realistic 3D globe with day and night, clouds, aurora and stars, place search, routing, live traffic, local weather, region outlines and a flat satellite map with an optional 3D tilt.
 
 ## Screenshots
 
@@ -47,17 +47,34 @@ Globe Satellite lets you explore Earth from space down to street level. It offer
 
 - Realistic 3D Earth or clean Blue Marble view
 - Day/night terminator, city lights, clouds, horizon glow and starfield
+- **Aurora** in Realistic 3D Earth mode: flowing curtains on the night side, placed and scaled using the NOAA SWPC OVATION forecast, with an on/off switch ([details](#aurora))
 - Place search with suggestions and history; country borders and names are visible at globe scale in the flat views; in realistic 3D mode they fade in from about the 300 km scale (zoom 4 to 4.7)
 - Cartographic boundary hierarchy: bold solid national borders, dashed disputed borders, dotted maritime boundaries, and progressively thinner internal boundaries
 - Satellite, default and terrain map types, with a manual 3D tilt button
+- Driving, cycling and walking routes with openrouteservice; driving falls back to OSRM
+- Live traffic layer from TomTom
+- Current temperature, air quality (US AQI) and wind on the place card, from Open-Meteo, with an on/off switch
+- Press and hold (or right-click) a search history item to delete it
+- On-map warnings (Indonesian or English) when TomTom or openrouteservice refuses a request
 - Place cards with coordinates, directions, sharing and separate place, community street-photo and 360° galleries
 - Optional location dot, shown only when you turn it on
 - Responsive layout for desktop and mobile
 - Interface in 10 languages, with short error messages in 20
 
+## Aurora
+
+- Data is fetched only while the 3D globe is on screen and the **Aurora** switch is on, about every 10 minutes. No API key is needed.
+- Look toward the dark polar region to see it. It can be faint when solar activity is low, and it is not visible on the sunlit side.
+- The curtain shapes, colours and motion are an **artistic rendering**. The data is a forecast of where aurora is likely, not an image of the real sky, and it does not follow the sun time slider.
+- Motion stops when the system setting for reduced motion is on. The animation uses more battery.
+
 ## Usage
 
 Open the live demo in a modern browser with an internet connection. To self-host, put `index.html` on any HTTPS host such as GitHub Pages. Location features require HTTPS and your permission.
+
+### API keys
+
+If you fork or self-host this project, replace the keys and usernames in `index.html` with your own: `KUNCI_ORS` (openrouteservice), `KUNCI_TOMTOM` (TomTom), `TOKEN_MAPILLARY` and the GeoNames username. Anything in a static page is publicly visible, so restrict keys to your domain where the provider allows it, and do not attach a payment method to them.
 
 ## Data and credits
 
@@ -65,8 +82,13 @@ Open the live demo in a modern browser with an internet connection. To self-host
 - NASA GIBS / Worldview: Blue Marble, city lights, VIIRS, Landsat (HLS)
 - Cloud maps by matteason/live-cloud-maps, from EUMETSAT data
 - OpenStreetMap contributors, via OpenFreeMap, Nominatim, Photon and Overpass
+- Wikidata and GeoNames (place search)
 - Overture Maps Foundation (places; place records can link to venue websites)
-- OSRM (routing), Wikipedia/Wikimedia Commons and venue website previews (place photos); Panoramax and Mapillary (community street and 360° photos)
+- [NOAA Space Weather Prediction Center](https://www.swpc.noaa.gov/) (OVATION aurora forecast)
+- [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0)
+- TomTom (traffic)
+- openrouteservice by HeiGIT and OSRM (routing)
+- Wikipedia/Wikimedia Commons and venue website previews (place photos); Panoramax and Mapillary (community street and 360° photos)
 - Terrain Tiles (AWS), MapLibre GL JS, PMTiles
 
 ## Limitations
@@ -76,4 +98,7 @@ Open the live demo in a modern browser with an internet connection. To self-host
 - Administrative boundaries and country labels come from OpenFreeMap's OpenStreetMap-based tiles. The app uses the [OpenMapTiles boundary schema](https://github.com/openmaptiles/openmaptiles/blob/master/layers/boundary/boundary.yaml) (`admin_level`, `disputed`, `maritime`) and [place schema](https://github.com/openmaptiles/openmaptiles/blob/master/layers/place/place.yaml) (`class=country`); settled national land borders are bold solid, disputed borders dashed, maritime borders dotted, and internal boundaries progressively thinner. These symbols are a map-reading aid, not legal demarcations. Newly mapped borders appear after the provider refreshes its global dataset, not necessarily immediately.
 - The stars are decorative, not a real star map.
 - The app relies on free third-party services with usage limits. The Overture tiles used here are meant for data inspection, not production use.
+- Traffic coverage differs by region; an uncoloured road does not mean it is clear.
+- Weather and air quality are model estimates for the selected point, not local measurements.
+- The free Open-Meteo API is for non-commercial use.
 - Map outlines are for reference only, not official boundaries.
