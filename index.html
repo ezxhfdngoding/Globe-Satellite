@@ -595,7 +595,7 @@ let gambar3D = () => {};
 const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FS = `precision highp float;
 uniform sampler2D siang,malam,awan,tinggi,aurora;
-uniform float adaRelief;
+uniform float adaRelief; uniform float waktu;
 uniform vec2 layar; uniform float R,D,bearing; uniform vec2 pusat; uniform vec3 matahari;
 const float PI=3.14159265;
 vec2 uv(vec3 n){return vec2(atan(n.x,n.z)/(2.*PI)+.5, .5-asin(clamp(n.y,-1.,1.))/PI);}
@@ -627,6 +627,32 @@ vec3 angkasa(vec3 a){
   w+=lapisBintang(a,30.,.993,.07);
   return min(w,1.);
 }
+// aurora: tirai bergelombang di beberapa ketinggian (hijau, tepi ungu, puncak merah)
+float tirai(vec3 n){
+  if(texture2D(aurora,uv(n)).r<.008) return 0.;
+  float t=waktu*.035;
+  vec3 g=vec3(derau(n*9.+t),derau(n*9.+17.-t),derau(n*9.+31.+t))-.5;
+  float au=texture2D(aurora,uv(normalize(n+g*.09))).r;
+  vec3 p=n*11.+g*2.6+vec3(derau(n*24.-t*2.),derau(n*24.+5.+t*2.),0.);
+  float pita=pow(1.-abs(2.*derau(p)-1.),5.);
+  float sinar=.45+1.1*derau(n*130.+g*14.+t*5.);
+  return au*(.3+1.35*pita)*sinar;
+}
+vec3 cahayaAurora(vec3 o,vec3 d,float b,mat3 M,bool kena){
+  vec3 w=vec3(0.);
+  for(int i=0;i<4;i++){
+    float k=i==0?1.008:i==1?1.016:i==2?1.03:1.052;
+    vec3 rona=i==0?vec3(.55,.22,.62)*.34:i==1?vec3(.22,1.,.45)*.6:i==2?vec3(.18,.85,.48)*.38:vec3(.62,.05,.2)*.34;
+    float h=b*b-dot(o,o)+R*R*k*k; if(h<0.) continue;
+    for(int j=0;j<2;j++){
+      if(j==1 && kena) break; // sisi belakang tertutup bumi
+      vec3 n=M*normalize(o+d*(-b+(j==0?-sqrt(h):sqrt(h))));
+      float malamA=1.-smoothstep(-.14,.08,dot(n,matahari));
+      if(malamA>0.) w+=rona*tirai(n)*malamA;
+    }
+  }
+  return 1.-exp(-w*1.5);
+}
 void main(){
   vec2 q=gl_FragCoord.xy-layar*.5;
   float c=cos(bearing),s=sin(bearing); q=vec2(c*q.x+s*q.y,-s*q.x+c*q.y);
@@ -647,7 +673,7 @@ void main(){
     w=mix(w,jingga*exp(-x*2.4)*1.2,senjaH*.9);
     w+=vec3(.28,.6,.3)*exp(-pow((x-.55)/.07,2.))*.45*(1.-smoothstep(-.2,.05,mu)); // airglow malam
     w=min(w*(1.-smoothstep(.85,1.2,x)),1.);
-    float al=max(w.r,max(w.g,w.b)); gl_FragColor=vec4(w+angkasa(normalize(M*d))*(1.-al),1.); return; }
+    float al=max(w.r,max(w.g,w.b)); gl_FragColor=vec4(w+angkasa(normalize(M*d))*(1.-al)+cahayaAurora(o,d,b,M,false),1.); return; }
   vec3 titik=o+d*(-b-sqrt(h)), n=M*normalize(titik), v=M*(-d);
   float ndl=dot(n,matahari), hari=smoothstep(-.14,.32,ndl);
   vec3 asli=texture2D(siang,uv(n)).rgb;
@@ -692,9 +718,7 @@ void main(){
   vec3 warnaKabut=mix(vec3(.70,.36,.20),vec3(.46,.58,.78),smoothstep(-.02,.24,ndl))*smoothstep(-.16,.16,ndl);
   w=mix(w,warnaKabut,tebal);
   w=mix(w,vec3(.35,.58,.95)*(.015+.985*hari),pow(tepi,3.)*.8);
-  // aurora (NOAA SWPC): tirai tipis kehijauan, hanya di sisi malam
-  float au=texture2D(aurora,uv(n)).r;
-  w+=vec3(.16,.95,.48)*au*(.6+.6*derau(n*55.))*(1.-smoothstep(-.14,.08,ndl))*.85;
+  w+=cahayaAurora(o,d,b,M,true); // NOAA SWPC, hanya di sisi malam
   gl_FragColor=vec4(w,1.);
 }`;
 function matahariKini(geserJam){
@@ -732,11 +756,16 @@ function pasang3D(){
     gl.uniform1i(U('aurora'), 4);
   };
   pasangAurora(1, 1, new Uint8Array(4)); // kosong sampai data tiba
-  let waktuAurora = 0;
+  let waktuAurora = 0, adaAurora = false;
+  // tirai bergerak pelan (12 bingkai/detik), hanya saat bumi 3D tampil dan aurora menyala
+  const kurangiGerak = matchMedia('(prefers-reduced-motion: reduce)');
+  setInterval(() => {
+    if (adaAurora && $('auroraOn').checked && !document.hidden && !kurangiGerak.matches && c.style.display !== 'none') gambar3D();
+  }, 83);
   try { if (localStorage.getItem('aurora-globe') === '0') $('auroraOn').checked = false; } catch {}
   $('auroraOn').onchange = e => {
     try { localStorage.setItem('aurora-globe', e.target.checked ? '1' : '0'); } catch {}
-    waktuAurora = 0;
+    waktuAurora = 0; adaAurora = false;
     pasangAurora(1, 1, new Uint8Array(4));
     gambar3D();
   };
@@ -753,6 +782,15 @@ function pasang3D(){
         data[i] = nilai < 5 ? 0 : Math.min(255, Math.round(Math.sqrt(nilai/60)*255));
       }
       if (!$('auroraOn').checked) return;
+      for (let ulang = 0; ulang < 3; ulang++) {
+        const lama = data.slice();
+        for (let y = 1; y < 180; y++) for (let x = 0; x < 360; x++) {
+          let n = 0;
+          for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) n += lama[((y + j)*360 + (x + i + 360) % 360)*4];
+          data[(y*360 + x)*4] = n/9;
+        }
+      }
+      adaAurora = data.some((v, i) => !(i % 4) && v > 8);
       pasangAurora(360, 181, data); gambar3D();
     } catch (error) { console.warn(error); }
   };
@@ -891,6 +929,7 @@ function pasang3D(){
     gl.uniform1f(U('D'), 1.5*h*skala);
     gl.uniform1f(U('bearing'), map.getBearing()*rad);
     gl.uniform2f(U('pusat'), pst.lng*rad, pst.lat*rad);
+    gl.uniform1f(U('waktu'), performance.now()/1000 % 3600);
     gl.uniform3fv(U('matahari'), matahariKini(Number($('jam').value)));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
