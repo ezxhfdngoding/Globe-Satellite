@@ -181,7 +181,7 @@ input:disabled{opacity:.4;cursor:default}
 <div class="blok" id="baris-jam" hidden><label class="geser"><span><span data-t="sunTime"></span><output id="nilai-jam"></output></span><input type="range" id="jam" min="-12" max="12" step="0.5" value="0"></label></div>
 <button id="bumi" data-t="globe"></button>
 <h3 data-t="layers"></h3>
-<div class="blok"><label class="baris"><span data-t="names"></span><input type="checkbox" id="label" checked></label><label class="baris"><span data-t="borders"></span><input type="checkbox" id="batas" checked></label><label class="baris"><span>🚦 TomTom</span><input type="checkbox" id="lalin"></label><label class="baris"><span>⛅ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></span><input type="checkbox" id="cuacaOn" checked></label><label class="baris"><span data-t="landsat"></span><input type="checkbox" id="landsat"></label></div>
+<div class="blok"><label class="baris"><span data-t="names"></span><input type="checkbox" id="label" checked></label><label class="baris"><span data-t="borders"></span><input type="checkbox" id="batas" checked></label><label class="baris"><span>🚦 TomTom</span><input type="checkbox" id="lalin"></label><label class="baris"><span>⛅ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></span><input type="checkbox" id="cuacaOn" checked></label><label class="baris"><span>🌌 Aurora · NOAA SWPC</span><input type="checkbox" id="auroraOn" checked></label><label class="baris"><span data-t="landsat"></span><input type="checkbox" id="landsat"></label></div>
 <h3 data-t="imagery"></h3>
 <div class="blok"><label class="geser"><span data-t="saturation"></span><input type="range" id="sat" min="-0.8" max="0.5" step="0.05" value="0"></label><label class="geser"><span data-t="contrast"></span><input type="range" id="kon" min="-0.4" max="0.4" step="0.05" value="0"></label><label class="geser"><span data-t="brightness"></span><input type="range" id="ter" min="0.6" max="1" step="0.05" value="1"></label><button id="reset" data-t="reset"></button></div>
 <h3 data-t="general"></h3>
@@ -594,7 +594,7 @@ try { if (localStorage.getItem('mode-bumi2') === 'bersih') modeBumi = 'bersih'; 
 let gambar3D = () => {};
 const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FS = `precision highp float;
-uniform sampler2D siang,malam,awan,tinggi;
+uniform sampler2D siang,malam,awan,tinggi,aurora;
 uniform float adaRelief;
 uniform vec2 layar; uniform float R,D,bearing; uniform vec2 pusat; uniform vec3 matahari;
 const float PI=3.14159265;
@@ -692,6 +692,9 @@ void main(){
   vec3 warnaKabut=mix(vec3(.70,.36,.20),vec3(.46,.58,.78),smoothstep(-.02,.24,ndl))*smoothstep(-.16,.16,ndl);
   w=mix(w,warnaKabut,tebal);
   w=mix(w,vec3(.35,.58,.95)*(.015+.985*hari),pow(tepi,3.)*.8);
+  // aurora (NOAA SWPC): tirai tipis kehijauan, hanya di sisi malam
+  float au=texture2D(aurora,uv(n)).r;
+  w+=vec3(.16,.95,.48)*au*(.6+.6*derau(n*55.))*(1.-smoothstep(-.14,.08,ndl))*.85;
   gl_FragColor=vec4(w,1.);
 }`;
 function matahariKini(geserJam){
@@ -718,6 +721,41 @@ function pasang3D(){
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const U = n => gl.getUniformLocation(prog, n);
+  // Aurora: peluang OVATION dari NOAA SWPC (tanpa key), diambil hanya saat bumi 3D sedang tampil
+  const teksturAurora = gl.createTexture();
+  const pasangAurora = (lebar, tinggi, data) => {
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, teksturAurora);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lebar, tinggi, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(U('aurora'), 4);
+  };
+  pasangAurora(1, 1, new Uint8Array(4)); // kosong sampai data tiba
+  let waktuAurora = 0;
+  try { if (localStorage.getItem('aurora-globe') === '0') $('auroraOn').checked = false; } catch {}
+  $('auroraOn').onchange = e => {
+    try { localStorage.setItem('aurora-globe', e.target.checked ? '1' : '0'); } catch {}
+    waktuAurora = 0;
+    pasangAurora(1, 1, new Uint8Array(4));
+    gambar3D();
+  };
+  const muatAurora = async () => {
+    if (!$('auroraOn').checked || document.hidden || Date.now() - waktuAurora < 600000) return;
+    waktuAurora = Date.now();
+    try {
+      const r = await fetch('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', {signal:AbortSignal.timeout(20000)});
+      if (!r.ok) throw new Error(`NOAA SWPC: ${r.status}`);
+      const data = new Uint8Array(360*181*4);
+      for (const [lon, lat, nilai] of (await r.json()).coordinates) {
+        const i = ((90 - lat)*360 + (lon + 180) % 360)*4;
+        // di bawah 5% diabaikan (derau di sekitar khatulistiwa)
+        data[i] = nilai < 5 ? 0 : Math.min(255, Math.round(Math.sqrt(nilai/60)*255));
+      }
+      if (!$('auroraOn').checked) return;
+      pasangAurora(360, 181, data); gambar3D();
+    } catch (error) { console.warn(error); }
+  };
   const lebar = gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 ? 8192 : 4096;
   const wms = (layer) => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=${layer}&STYLES=&CRS=EPSG:4326&BBOX=-90,-180,90,180&WIDTH=${lebar}&HEIGHT=${lebar/2}&FORMAT=image/jpeg`;
   let dimuat = false, gerbang = false;
@@ -842,6 +880,7 @@ function pasang3D(){
     if (tampilBumi3D && c.style.display === 'none') c.animate([{opacity:0},{opacity:1}], {duration:350, easing:'ease-out'});
     c.style.display = tampilBumi3D ? 'block' : 'none';
     if (c.style.display === 'none') return;
+    muatAurora();
     const skala = Math.min(devicePixelRatio || 1, 3), w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.round(w*skala)) c.width = Math.round(w*skala);
     if (c.height !== Math.round(h*skala)) c.height = Math.round(h*skala);
